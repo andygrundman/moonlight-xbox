@@ -108,6 +108,7 @@ void Pacer::init(const std::shared_ptr<DX::DeviceResources> &res, int streamFps,
 	m_VsyncIntervalQpc = 0;
 	m_LastSyncTarget = 0;
 	m_ewmaVsyncDriftQpc = MsToQpc(0.0001);
+	m_PresentTracker.Reset();
 
 	// Start FrameQueue so it's ready to receive new frames
 	FrameQueue::instance().setHighWaterMark(FRAME_QUEUE_HIGH);
@@ -155,7 +156,12 @@ void Pacer::updateFrameStats() {
 
 	// After we've presented a couple of frames, we can obtain the true vsync interval
 	DXGI_FRAME_STATISTICS stats;
-	HRESULT hr = m_DeviceResources->GetSwapChain()->GetFrameStatistics(&stats);
+	HRESULT hr = DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+
+	auto swapChain = m_DeviceResources->GetSwapChain();
+	if (swapChain != nullptr) {
+		hr = swapChain->GetFrameStatistics(&stats);
+	}
 	if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) {
 		m_PresentTracker.Reset();
 	}
