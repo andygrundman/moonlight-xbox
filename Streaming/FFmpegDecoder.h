@@ -7,6 +7,7 @@
 #include <queue>
 #include <string>
 #include "../Common/StepTimer.h"
+#include "DecodeFenceTimer.h"
 #include "Pacer.h"
 #include "Utils.hpp"
 #include "VideoRenderer.h"
@@ -22,9 +23,8 @@ extern "C" {
 #define MAX_BUFFER 1024 * 1024
 
 typedef struct MLFrameData {
-	int64_t decodeEndQpc;     // when we finished decoding
-	int64_t presentTargetQpc; // timestamp when frame should be presented (slightly earlier than vsync)
-	int64_t presentVsyncQpc;  // hard vsync deadline
+	UINT64 decodeFenceValue;  // value of GPU fence when this frame began processing. Used by the render thread to ensure frame has been decoded before display.
+	int64_t decodeEndQpc;     // when we finished processing an incoming frame and handed off to the frame queue (the GPU may still be decoding it)
 } MLFrameData;
 
 // A copy of one access unit, kept alive until the capture writer thread muxes it.
@@ -57,6 +57,8 @@ class FFMpegDecoder {
 	// D3D11_BIND_SHADER_RESOURCE so the renderer can sample decoder surfaces
 	// directly. Returns false on failure, which aborts decoding.
 	bool setupDirectSampleFramesContext(AVCodecContext *avctx);
+
+	bool WaitForDecodeFenceValue(UINT64 value);
 
 	int videoFormat, width, height, fps;
 	std::recursive_mutex m_mutex;
@@ -108,6 +110,8 @@ class FFMpegDecoder {
 	std::shared_ptr<DX::DeviceResources> m_deviceResources;
 	int m_LastFrameNumber;
 	int64_t m_StreamEpochQpc;
+
+	DecodeFenceTimer m_decodeTimer;
 
 	// m_CaptureState is atomic so the decode thread can skip the capture path with
 	// a single relaxed load, but every *change* to it happens under

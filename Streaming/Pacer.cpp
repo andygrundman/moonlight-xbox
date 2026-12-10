@@ -298,6 +298,12 @@ bool Pacer::renderModeImmediate(std::shared_ptr<VideoRenderer> &sceneRenderer) {
 	}
 	m_CurrentFrame = newFrame;
 
+	auto *data = reinterpret_cast<MLFrameData *>(m_CurrentFrame->opaque_ref->data);
+	if (data->decodeFenceValue) {
+		// H264/HEVC: Check GPU fence to make sure the frame has finished decoding
+		FFMpegDecoder::instance().WaitForDecodeFenceValue(data->decodeFenceValue);
+	}
+
 	int64_t beforeRenderQpc = QpcNow();
 
 	// Render it
@@ -308,9 +314,8 @@ bool Pacer::renderModeImmediate(std::shared_ptr<VideoRenderer> &sceneRenderer) {
 		return false; // something went wrong rendering the frame
 	}
 
-	if (m_CurrentFrame->opaque_ref) {
+	if (data->decodeEndQpc) {
 		// Count time spent in FrameQueue
-		auto *data = reinterpret_cast<MLFrameData *>(m_CurrentFrame->opaque_ref->data);
 		Stats::instance().SubmitPacerTime(beforeRenderQpc - data->decodeEndQpc);
 	}
 
@@ -357,6 +362,12 @@ bool Pacer::renderModeDisplayLocked(std::shared_ptr<VideoRenderer> &sceneRendere
 		return false;
 	}
 
+	auto *data = reinterpret_cast<MLFrameData *>(m_CurrentFrame->opaque_ref->data);
+	if (data->decodeFenceValue) {
+		// H264/HEVC: Check GPU fence to make sure the frame has finished decoding
+		FFMpegDecoder::instance().WaitForDecodeFenceValue(data->decodeFenceValue);
+	}
+
 	int64_t beforeRenderQpc = QpcNow();
 
 	// Render it
@@ -368,9 +379,8 @@ bool Pacer::renderModeDisplayLocked(std::shared_ptr<VideoRenderer> &sceneRendere
 		return false; // something went wrong rendering the frame
 	}
 
-	if (m_CurrentFrame->opaque_ref) {
+	if (data->decodeEndQpc) {
 		// Count time spent in FrameQueue
-		auto *data = reinterpret_cast<MLFrameData *>(m_CurrentFrame->opaque_ref->data);
 		Stats::instance().SubmitPacerTime(beforeRenderQpc - data->decodeEndQpc);
 	}
 

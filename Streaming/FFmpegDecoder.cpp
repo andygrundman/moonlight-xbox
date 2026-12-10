@@ -231,6 +231,8 @@ namespace moonlight_xbox_dx {
 			return err2;
 		}
 
+		m_decodeTimer.Init(m_deviceResources->GetD3DDevice(), m_deviceResources->GetD3DDeviceContext());
+
 		decoder_ctx->hw_device_ctx = av_buffer_ref(hw_device_ctx);
 		av_buffer_unref(&hw_device_ctx);
 		decoder_ctx->pix_fmt = AV_PIX_FMT_D3D11;
@@ -272,30 +274,33 @@ namespace moonlight_xbox_dx {
 		}
 		m_LastFrameNumber = 0;
 
+		m_decodeTimer.Shutdown();
+
 		Pacer::instance().deinit();
 		DrainCaptureQueue();
 
 		Utils::Log("FFMpegDecoder::Cleanup\n");
 	}
 
-    static inline int frame_attach_userdata(AVFrame *frame, int64_t decodeEndQpc) {
-	    if (!frame) return AVERROR(EINVAL);
+	static inline int frame_attach_userdata(AVFrame *frame, UINT64 fenceValue, int64_t decodeEndQpc) {
+		if (!frame) return AVERROR(EINVAL);
 
-	    if (frame->opaque_ref) {
-		    av_buffer_unref(&frame->opaque_ref);
-	    }
+		if (frame->opaque_ref) {
+			av_buffer_unref(&frame->opaque_ref);
+		}
 
-	    AVBufferRef *buf = av_buffer_allocz(sizeof(MLFrameData));
-	    if (!buf) return AVERROR(ENOMEM);
+		AVBufferRef *buf = av_buffer_allocz(sizeof(MLFrameData));
+		if (!buf) return AVERROR(ENOMEM);
 
-	    MLFrameData *data = (MLFrameData *)buf->data;
-	    data->decodeEndQpc = decodeEndQpc;
-	    frame->opaque_ref = buf;
+		MLFrameData *data = (MLFrameData *)buf->data;
+		data->decodeFenceValue = fenceValue;
+		data->decodeEndQpc = decodeEndQpc;
+		frame->opaque_ref = buf;
 
-	    return 0;
-    }
+		return 0;
+	}
 
-    // Called by the VideoDec thread
+	// Called by the VideoDec thread
 	int FFMpegDecoder::SubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 		ZoneScoped;
 
@@ -377,9 +382,14 @@ namespace moonlight_xbox_dx {
 				return DR_NEED_IDR;
 			}
 
-			// Capture a frame timestamp to measuring pacing delay
-			QueryPerformanceCounter(&decodeEnd);
-			frame_attach_userdata(frame, decodeEnd.QuadPart);
+			UINT64 fenceValue = 0;
+			if (m_decodeTimer.Active()) {
+				// Signal requires the decoder lock
+				auto guard = FFMpegDecoder::Lock();
+				fenceValue = m_decodeTimer.Signal(decodeStart.QuadPart);
+			}
+
+			frame_attach_userdata(frame, fenceValue, QpcNow());
 
 			FQLog("✓ Frame decoded [pts: %.3fms] [in#: %d] [out#: %d] [lost: %d] decode time %.3fms\n",
 				frame->pts / 90.0,
@@ -394,25 +404,16 @@ namespace moonlight_xbox_dx {
 			// again where we expect to get AVERROR(EAGAIN) and break out.
 		}
 
-		double decodeTimeMs = QpcToMs(decodeEnd.QuadPart - decodeStart.QuadPart);
-		if (decodeEnd.QuadPart > decodeStart.QuadPart) {
-			Stats::instance().SubmitDecodeMs(decodeTimeMs);
-		}
-
-		// Not the best way to handle this. BUT IT DOES FIX XBOX ONE TEARING!!!!
-		// Honestly this did take too much time of my life (and AndyG life too) to care to make a better version
-		// If you want to fix this, have fun! (And hopefully you have Microsoft blessing/tools/support for that)
-		// if (IsXboxOne()) {
-		// 	float remainingMs = (1000.0f / fps) - decodeTimeMs - 2.0; // 2ms buffer time
-		// 	if (remainingMs > 0.0) {
-		// 		//Utils::Logf("SubmitDecodeUnit sleeping %.3fms\n", remainingMs);
-		// 		SleepUntilQpc(QpcNow() + MsToQpc(remainingMs));
-		// 	}
-		// }
-
 		// Restore default log level after a successful decode
 		if (av_log_get_level() > AV_LOG_WARNING) {
 			av_log_set_level(AV_LOG_WARNING);
+		}
+
+		// Collect async decode timings
+		DecodeFenceTiming t;
+		while (m_decodeTimer.Poll(&t)) {
+			Stats::instance().SubmitDecodeMs(t.cpuSubmitMs);
+			Stats::instance().SubmitGpuDecodeMs(t.gpuMs);
 		}
 
 		return DR_OK;
@@ -456,6 +457,13 @@ namespace moonlight_xbox_dx {
 		decoder_callbacks_sdl.capabilities = CAPABILITY_INTRA_REFRESH;
 		return decoder_callbacks_sdl;
 	}
+}
+
+bool FFMpegDecoder::WaitForDecodeFenceValue(UINT64 value) {
+	if (m_decodeTimer.Active()) {
+		return m_decodeTimer.WaitForDecodeFenceValue(value);
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------------------

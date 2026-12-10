@@ -455,14 +455,13 @@ void Stats::formatVideoStats(DX::StepTimer const &timer, VIDEO_STATS &stats, cha
 			snprintf(rttString, sizeof(rttString), "N/A");
 		}
 
-		// GPU decode time is measured for PyroWave only
 		if (stats.gpuTimedFrames > 0) {
-			snprintf(decodeTimeStr, sizeof(decodeTimeStr), "(CPU) %.2f/%.2f (GPU) %.2f ms",
+			snprintf(decodeTimeStr, sizeof(decodeTimeStr), "Average reassembly/CPU/GPU decode: %.2f/%.2f/%.2f ms",
 			         stats.decodedFrames ? (double)stats.totalReassemblyTimeUs / 1000.0 / stats.decodedFrames : 0.0f,
 			         stats.decodedFrames ? (double)stats.totalDecodeTimeMs / stats.decodedFrames : 0.0f,
 			         stats.totalGpuDecodeTimeMs / stats.gpuTimedFrames);
 		} else {
-			snprintf(decodeTimeStr, sizeof(decodeTimeStr), "%.2f/%.2f ms",
+			snprintf(decodeTimeStr, sizeof(decodeTimeStr), "Average reassembly/decode: %.2f/%.2f ms",
 			         stats.decodedFrames ? (double)stats.totalReassemblyTimeUs / 1000.0 / stats.decodedFrames : 0.0f,
 			         stats.decodedFrames ? (double)stats.totalDecodeTimeMs / stats.decodedFrames : 0.0f);
 		}
@@ -472,7 +471,7 @@ void Stats::formatVideoStats(DX::StepTimer const &timer, VIDEO_STATS &stats, cha
 		               "Frames dropped by your network connection: %.2f%%\n"
 		               "Frames dropped due to network jitter: %.2f%%\n"
 		               "Average network latency: %s\n"
-		               "Average reassembly/decode: %s\n"
+		               "%s\n"
 		               "Average frames in queue: %.1f, audio: %.2f ms\n"
 		               "Average frame queue/render/present delay: %.2f/%.2f/%.2f ms\n",
 		               stats.totalFrames ? (double)stats.networkDroppedFrames / stats.totalFrames * 100 : 0.0f,
