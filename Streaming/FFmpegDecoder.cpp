@@ -274,9 +274,8 @@ namespace moonlight_xbox_dx {
 		}
 		m_LastFrameNumber = 0;
 
-		m_decodeTimer.Shutdown();
-
 		Pacer::instance().deinit();
+		m_decodeTimer.Shutdown();
 		DrainCaptureQueue();
 
 		Utils::Log("FFMpegDecoder::Cleanup\n");
@@ -382,6 +381,8 @@ namespace moonlight_xbox_dx {
 				return DR_NEED_IDR;
 			}
 
+			int64_t cpuDecodeEnd = QpcNow();
+
 			UINT64 fenceValue = 0;
 			if (m_decodeTimer.Active()) {
 				// Signal requires the decoder lock
@@ -389,13 +390,12 @@ namespace moonlight_xbox_dx {
 				fenceValue = m_decodeTimer.Signal(decodeStart.QuadPart);
 			}
 
-			frame_attach_userdata(frame, fenceValue, QpcNow());
+			frame_attach_userdata(frame, fenceValue, cpuDecodeEnd);
 
-			FQLog("✓ Frame decoded [pts: %.3fms] [in#: %d] [out#: %d] [lost: %d] decode time %.3fms\n",
+			FQLog("✓ Frame decoded [pts: %.3fms] [in#: %d] [out#: %d] [lost: %d]\n",
 				frame->pts / 90.0,
 				decodeUnit->frameNumber, decoder_ctx->frame_num,
-				decodeUnit->frameNumber - decoder_ctx->frame_num,
-				QpcToMs(decodeEnd.QuadPart - decodeStart.QuadPart));
+				decodeUnit->frameNumber - decoder_ctx->frame_num);
 
 			// Queue the frame for rendering. frame is now owned by Pacer.
 			Pacer::instance().submitFrame(frame);
@@ -413,7 +413,9 @@ namespace moonlight_xbox_dx {
 		DecodeFenceTiming t;
 		while (m_decodeTimer.Poll(&t)) {
 			Stats::instance().SubmitDecodeMs(t.cpuSubmitMs);
-			Stats::instance().SubmitGpuDecodeMs(t.gpuMs);
+			if (t.exact) {
+				Stats::instance().SubmitGpuDecodeMs(t.gpuMs);
+			}
 		}
 
 		return DR_OK;

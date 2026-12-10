@@ -23,8 +23,9 @@ extern "C" {
 #define MAX_BUFFER 1024 * 1024
 
 typedef struct MLFrameData {
-	UINT64 decodeFenceValue;  // value of GPU fence when this frame began processing. Used by the render thread to ensure frame has been decoded before display.
-	int64_t decodeEndQpc;     // when we finished processing an incoming frame and handed off to the frame queue (the GPU may still be decoding it)
+	UINT64 decodeFenceValue;  // Value of GPU fence after decode is submitted to the GPU.
+	                          // Used by the render thread to ensure frame has been decoded before display.
+	int64_t decodeEndQpc;     // When we finished processing an incoming frame and handed off to the frame queue (the GPU may still be decoding it)
 } MLFrameData;
 
 // A copy of one access unit, kept alive until the capture writer thread muxes it.

@@ -143,17 +143,15 @@ void Stats::SubmitVideoBytesAndReassemblyTime(uint32_t length, PDECODE_UNIT deco
 	lastHostPts = (uint32_t)decodeUnit->rtpTimestamp;
 }
 
-// Time in milliseconds we spent decoding one frame, it is added up to later be divided by decodedFrames.
-// For GPU decoders (PyroWave) this is CPU submit time; see SubmitGpuDecodeMs for the GPU side.
+// Time in ms of the CPU portion of decoding a frame.
+// See SubmitGpuDecodeMs for the GPU side.
 void Stats::SubmitDecodeMs(double decodeMs) {
 	std::lock_guard<std::mutex> lock(m_mutex);
 	m_ActiveWndVideoStats.totalDecodeTimeMs += decodeMs;
 	m_ActiveWndVideoStats.decodedFrames++;
 }
 
-// Measured GPU execution time of one frame's decode (timestamp queries, PyroWave
-// only). Results arrive a few frames late and some frames are skipped; that's
-// fine for an average.
+// Time in ms of the GPU portion of decoding a frame.
 void Stats::SubmitGpuDecodeMs(double gpuMs) {
 	std::lock_guard<std::mutex> lock(m_mutex);
 	m_ActiveWndVideoStats.totalGpuDecodeTimeMs += gpuMs;
@@ -490,9 +488,4 @@ void Stats::formatVideoStats(DX::StepTimer const &timer, VIDEO_STATS &stats, cha
 
 		offset += ret;
 	}
-
-#if defined(_DEBUG)
-	// Developer-only stats that might be too confusing
-	// If you add lines here, add more height pixels in StatsRenderer::CreateWindowSizeDependentResources()
-#endif
 }
