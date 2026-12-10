@@ -735,6 +735,9 @@
     <None Include="Assets\Font\ModeSeven-24.spritefont">
       <Filter>Assets</Filter>
     </None>
+    <None Include="Assets\Font\ModeSeven-16.spritefont">
+      <Filter>Assets</Filter>
+    </None>
     <None Include="Assets\Font\ModeSeven-12.spritefont">
       <Filter>Assets</Filter>
     </None>

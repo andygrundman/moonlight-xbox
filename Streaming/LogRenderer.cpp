@@ -62,7 +62,9 @@ void LogRenderer::CreateDeviceDependentResources()
 
 	const wchar_t* font = L"Assets\\Font\\ModeSeven-24.spritefont"; // sized for 4K
 	if (m_displayHeight <= 1440) {
-		font = L"Assets\\Font\\ModeSeven-12.spritefont"; // for 1080p & 1440p
+		font = L"Assets\\Font\\ModeSeven-16.spritefont"; // for 1440p
+	} else if (m_displayHeight <= 1080) {
+		font = L"Assets\\Font\\ModeSeven-12.spritefont"; // for 1080p
 	}
 
 	m_console->RestoreDevice(m_deviceResources->GetD3DDeviceContext(), font);

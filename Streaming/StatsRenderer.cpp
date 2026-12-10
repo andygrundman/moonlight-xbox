@@ -186,9 +186,11 @@ void StatsRenderer::RenderGraphs() {
 void StatsRenderer::CreateDeviceDependentResources() {
 	m_deviceResources->GetUWPPixelDimensions(&m_displayWidth, &m_displayHeight);
 
-	const wchar_t *font = L"Assets\\Font\\ModeSeven-24.spritefont"; // sized for 4K
+	const wchar_t* font = L"Assets\\Font\\ModeSeven-24.spritefont"; // sized for 4K
 	if (m_displayHeight <= 1440) {
-		font = L"Assets\\Font\\ModeSeven-12.spritefont"; // for 1080p & 1440p
+		font = L"Assets\\Font\\ModeSeven-16.spritefont"; // for 1440p
+	} else if (m_displayHeight <= 1080) {
+		font = L"Assets\\Font\\ModeSeven-12.spritefont"; // for 1080p
 	}
 
 	m_console->RestoreDevice(m_deviceResources->GetD3DDeviceContext(), font);
@@ -207,18 +209,14 @@ void StatsRenderer::CreateWindowSizeDependentResources() {
 		left = 20;
 		right = m_displayWidth / 2;
 		bottom = 468;
-	} else if (m_displayHeight >= 1440) { // 12pt font
+	} else if (m_displayHeight >= 1440) { // 16pt font
 		left = 14;
-		bottom = 234;
-	} else {
+		right = m_displayWidth / 2;
+		bottom = 312 + 12;
+	} else { // 12pt font
 		left = 10;
 		bottom = 234;
 	}
-
-#if defined(_DEBUG)
-	// make room for 4 extra lines of stats
-	bottom += (m_displayHeight >= 2160) ? 140 : 70;
-#endif
 
 	// The size of our text area (left, top, right, bottom)
 	RECT size = {left, left, right, bottom};
