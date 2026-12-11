@@ -83,7 +83,7 @@
                 Name="EnableHDRCheckbox" Grid.Row="7" Grid.Column="1"
                 IsChecked="{x:Bind Host.EnableHDR,Mode=TwoWay}" />
             <TextBlock
-                Name="EnableHDRCheckboxDesc" Grid.Row="7" Grid.Column="2">
+                Name="EnableHDRCheckboxDesc" Grid.Row="7" Grid.Column="2" Visibility="Collapsed">
                 If checked, streams 10-bit HDR/SDR matching the host. Unchecked streams 8-bit SDR.
             </TextBlock>
             <TextBlock

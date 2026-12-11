@@ -204,6 +204,8 @@ void StatsRenderer::CreateWindowSizeDependentResources() {
 	int right = m_displayWidth / 3;
 	int bottom = 0;
 
+	// There are some hacks here to get things to fit correctly, be careful with changes.
+
 	// 13 lines of text (per line: 36 or 18)
 	if (m_displayHeight >= 2160) { // 24pt font
 		left = 20;
@@ -212,10 +214,11 @@ void StatsRenderer::CreateWindowSizeDependentResources() {
 	} else if (m_displayHeight >= 1440) { // 16pt font
 		left = 14;
 		right = m_displayWidth / 2;
-		bottom = 312 + 12;
+		bottom = 324;
 	} else { // 12pt font
 		left = 10;
-		bottom = 234;
+		right = (m_displayWidth / 2) + 60;
+		bottom = 290;
 	}
 
 	// The size of our text area (left, top, right, bottom)

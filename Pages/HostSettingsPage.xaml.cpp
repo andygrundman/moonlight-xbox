@@ -163,6 +163,7 @@ void HostSettingsPage::OnNavigatedTo(Windows::UI::Xaml::Navigation::NavigationEv
 			EnableHDRCheckbox->IsEnabled = false;
 			EnableHDRCheckbox->IsChecked = false;
 			HDR4KNote->Visibility = Windows::UI::Xaml::Visibility::Visible;
+			EnableHDRCheckboxDesc->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
 			HDRNotAvailNote->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
 			EnableHDRCheckbox->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
 		} else if (!hasHDR) {
@@ -170,12 +171,14 @@ void HostSettingsPage::OnNavigatedTo(Windows::UI::Xaml::Navigation::NavigationEv
 			EnableHDRCheckbox->IsEnabled = false;
 			EnableHDRCheckbox->IsChecked = false;
 			HDR4KNote->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
+			EnableHDRCheckboxDesc->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
 			HDRNotAvailNote->Visibility = Windows::UI::Xaml::Visibility::Visible;
 			EnableHDRCheckbox->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
 		} else {
 			// EnableHDRCheckboxDesc (explain 10-bit vs 8-bit)
 			EnableHDRCheckbox->IsEnabled = true;
 			HDR4KNote->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
+			EnableHDRCheckboxDesc->Visibility = Windows::UI::Xaml::Visibility::Visible;
 			HDRNotAvailNote->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
 			EnableHDRCheckbox->Visibility = Windows::UI::Xaml::Visibility::Visible;
 		}
