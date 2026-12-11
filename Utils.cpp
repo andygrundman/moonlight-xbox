@@ -4,13 +4,14 @@
 #include "pch.h"
 // clang-format on
 #include "Utils.hpp"
+#include "Utils/LogFileWriter.h"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <cstdio>
 #include <ctime>
 #include <cwchar>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,135 +64,22 @@ namespace moonlight_xbox_dx {
 			return std::wstring(buffer);
 		}
 
-		namespace {
-			constexpr const wchar_t *LOG_FILE_NAME = L"moonlight.log";
-			constexpr const wchar_t *LOG_FILE_PREV_NAME = L"moonlight-prev.log";
-
-			std::string GetDeviceModelName(GAMING_DEVICE_DEVICE_ID deviceId) {
-				switch (deviceId) {
-				case GAMING_DEVICE_DEVICE_ID_NONE:
-					return "Not an Xbox";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_ONE:
-					return "Xbox One";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_ONE_S:
-					return "Xbox One S";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_ONE_X:
-					return "Xbox One X";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_ONE_X_DEVKIT:
-					return "Xbox One X Devkit";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_SERIES_S:
-					return "Xbox Series S";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_SERIES_X:
-					return "Xbox Series X";
-				case GAMING_DEVICE_DEVICE_ID_XBOX_SERIES_X_DEVKIT:
-					return "Xbox Series X Devkit";
-				default: {
-					// A model newer than this list; log the raw ID so it can be added
-					char buf[32];
-					snprintf(buf, sizeof(buf), "Unknown Xbox 0x%08X", static_cast<unsigned>(deviceId));
-					return buf;
-				}
-				}
-			}
-
-			// e.g. "Moonlight UWP 1.2.3.0 Release on Xbox Series X, Windows.Xbox 10.0.26100.1234"
-			std::string GetBuildInfo() {
-				using namespace Windows::ApplicationModel;
-				using namespace Windows::System;
-				auto package = Package::Current;
-				auto version = package->Id->Version;
-#ifdef _DEBUG
-				const char *config = "Debug";
-#else
-				const char *config = "Release";
-#endif
-
-				GAMING_DEVICE_MODEL_INFORMATION info;
-				GAMING_DEVICE_DEVICE_ID deviceId = GAMING_DEVICE_DEVICE_ID_NONE;
-				if (SUCCEEDED(GetGamingDeviceModelInformation(&info))) {
-					deviceId = info.deviceId;
-				}
-
-				auto versionInfo = Windows::System::Profile::AnalyticsInfo::VersionInfo;
-				const unsigned long long raw = _wcstoui64(versionInfo->DeviceFamilyVersion->Data(), nullptr, 10);
-
-				char buf[256];
-				snprintf(buf, sizeof(buf), " %u.%u.%u.%u %s on %s, %llu.%llu.%llu.%llu",
-				         (unsigned)version.Major, (unsigned)version.Minor,
-				         (unsigned)version.Build, (unsigned)version.Revision,
-				         config,
-				         GetDeviceModelName(deviceId).c_str(),
-				         (raw >> 48) & 0xFFFF, (raw >> 32) & 0xFFFF, (raw >> 16) & 0xFFFF, raw & 0xFFFF);
-
-				return WideToNarrowString(package->DisplayName->Data()) + buf;
-			}
-
-			// Must be called with logMutex held.
-			FILE *GetLogFile() {
-				static bool initialized = false;
-				static FILE *logFile = nullptr;
-				if (initialized) {
-					return logFile;
-				}
-				initialized = true;
-
-				try {
-					if (!ShowDevTools()) {
-						return nullptr;
-					}
-
-					std::wstring dir(Windows::Storage::ApplicationData::Current->LocalFolder->Path->Data());
-					std::wstring path = dir + L"\\" + LOG_FILE_NAME;
-					std::wstring prevPath = dir + L"\\" + LOG_FILE_PREV_NAME;
-
-					// Keep the log from the previous run around, e.g. to diagnose a crash
-					MoveFileExW(path.c_str(), prevPath.c_str(), MOVEFILE_REPLACE_EXISTING);
-
-					if (_wfopen_s(&logFile, path.c_str(), L"wb") != 0) {
-						logFile = nullptr;
-						OutputDebugString((L"Failed to open log file " + path + L"\n").c_str());
-						return nullptr;
-					}
-
-					auto now = system_clock::to_time_t(system_clock::now());
-					std::tm local_tm{};
-					localtime_s(&local_tm, &now);
-					char header[64];
-					strftime(header, sizeof(header), "Log started %Y-%m-%d %H:%M:%S: ", &local_tm);
-					fputs(header, logFile);
-					try {
-						fputs(GetBuildInfo().c_str(), logFile);
-					} catch (...) {
-						fputs("<build info unavailable>", logFile);
-					}
-					fputs("\n", logFile);
-					fflush(logFile);
-
-					OutputDebugString((L"Writing log to " + path + L"\n").c_str());
-				} catch (...) {
-					logFile = nullptr;
-				}
-				return logFile;
-			}
-		} // namespace
-
 		void Log(const std::string_view &msg) {
 			try {
 				std::wstring timestamp = GetCurrentTimestamp();
 				std::wstring string = timestamp + NarrowToWideString(msg);
 				OutputDebugString(string.c_str());
 				TracyMessage(msg.data(), msg.size());
+				if (LogFileWriter *writer = LogFileWriter::Get()) {
+					std::string line = WideToNarrowString(timestamp);
+					line.append(msg.data(), msg.size());
+					if (line.empty() || line.back() != '\n') {
+						line.push_back('\n');
+					}
+					writer->Enqueue(std::move(line));
+				}
 				{
 					std::unique_lock<std::mutex> lk(logMutex);
-					if (FILE *logFile = GetLogFile()) {
-						std::string line = WideToNarrowString(timestamp);
-						line.append(msg.data(), msg.size());
-						if (line.empty() || line.back() != '\n') {
-							line.push_back('\n');
-						}
-						fwrite(line.data(), 1, line.size(), logFile);
-						fflush(logFile);
-					}
 					if (logLines.size() == LOG_LINES) {
 						logLines.erase(logLines.begin());
 					}
@@ -349,10 +237,15 @@ namespace moonlight_xbox_dx {
 		}
 
 		std::string WideToNarrowString(const std::wstring_view& str) {
+			if (str.empty()) {
+				return {};
+			}
+
+			const int length = static_cast<int>(str.length());
 			auto bufferSize = WideCharToMultiByte(CP_UTF8,
 				0,
 				str.data(),
-				str.length(),
+				length,
 				nullptr,
 				0, nullptr, nullptr);
 
@@ -361,18 +254,23 @@ namespace moonlight_xbox_dx {
 			WideCharToMultiByte(CP_UTF8,
 				0,
 				str.data(),
-				str.length(),
+				length,
 				result.data(),
-				result.size(), nullptr, nullptr);
+				bufferSize, nullptr, nullptr);
 
 			return result;
 		}
 
 		std::wstring NarrowToWideString(const std::string_view& str) {
+			if (str.empty()) {
+				return {};
+			}
+
+			const int length = static_cast<int>(str.length());
 			auto bufferSize = MultiByteToWideChar(CP_UTF8,
 				0,
 				str.data(),
-				str.length(),
+				length,
 				nullptr,
 				0);
 
@@ -381,9 +279,9 @@ namespace moonlight_xbox_dx {
 			MultiByteToWideChar(CP_UTF8,
 				0,
 				str.data(),
-				str.length(),
+				length,
 				result.data(),
-				result.size());
+				bufferSize);
 
 			return result;
 		}

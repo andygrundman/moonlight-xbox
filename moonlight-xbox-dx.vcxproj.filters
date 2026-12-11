@@ -533,6 +533,9 @@
     <ClInclude Include="Common\DeviceWatcherHelper.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Utils\LogFileWriter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Utils\SlidingWindowCounter.h">
       <Filter>Header Files</Filter>
     </ClInclude>
