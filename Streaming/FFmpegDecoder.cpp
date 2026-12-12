@@ -16,6 +16,7 @@
 #include <d3d11_1.h>
 #include "Utils.hpp"
 #include "moonlight_xbox_dxMain.h"
+#include "State\MoonlightClient.h"
 #include <gamingdeviceinformation.h>
 
 extern "C" {
@@ -158,6 +159,7 @@ namespace moonlight_xbox_dx {
 			av_strerror(err, e, sizeof(e));
 			Utils::Logf("Direct sampling unavailable (av_hwframe_ctx_init: %s)\n", e);
 			av_buffer_unref(&frames_ref);
+			CheckDeviceRemoved("av_hwframe_ctx_init");
 			return false;
 		}
 
@@ -190,6 +192,7 @@ namespace moonlight_xbox_dx {
 		this->m_LastFrameNumber = 0;
 		this->ffmpeg_buffer_size = 0;
 		this->m_StreamEpochQpc = 0;
+		this->m_deviceRemovedHandled.store(false);
 
 		// Increase log level until the first frame is decoded
 		av_log_set_level(AV_LOG_VERBOSE);
@@ -363,6 +366,10 @@ namespace moonlight_xbox_dx {
 			char ffmpegError[1024];
 			av_strerror(err, ffmpegError, 1024);
 			Utils::Logf("avcodec_send_packet failed: %s\n", ffmpegError);
+			if (CheckDeviceRemoved("avcodec_send_packet")) {
+				// An IDR can't help, the stream is being torn down
+				return DR_OK;
+			}
 			return DR_NEED_IDR;
 		}
 
@@ -378,6 +385,9 @@ namespace moonlight_xbox_dx {
 				av_strerror(err, ffmpegError, sizeof(ffmpegError));
 				Utils::Logf("avcodec_receive_frame failed: %s\n", ffmpegError);
 				av_frame_free(&frame);
+				if (CheckDeviceRemoved("avcodec_receive_frame")) {
+					return DR_OK;
+				}
 				return DR_NEED_IDR;
 			}
 
@@ -461,9 +471,49 @@ namespace moonlight_xbox_dx {
 	}
 }
 
+// Long enough to ride out a slow decode, short enough that a stuck GPU doesn't hold the
+// decoder lock (and so the decoder thread) for more than a few frames.
+static constexpr DWORD kDecodeFenceTimeoutMs = 100;
+
 bool FFMpegDecoder::WaitForDecodeFenceValue(UINT64 value) {
-	if (m_decodeTimer.Active()) {
-		return m_decodeTimer.WaitForDecodeFenceValue(value);
+	if (!m_decodeTimer.Active()) {
+		return true;
+	}
+
+	switch (m_decodeTimer.WaitForDecodeFenceValue(value, kDecodeFenceTimeoutMs)) {
+		case FenceWaitResult::Completed:
+			return true;
+		case FenceWaitResult::DeviceRemoved:
+			CheckDeviceRemoved("decode fence wait");
+			return false;
+		case FenceWaitResult::TimedOut:
+		default:
+			// A removed device can also look like a timeout if it happens mid-wait
+			CheckDeviceRemoved("decode fence timeout");
+			return false;
+	}
+}
+
+bool FFMpegDecoder::CheckDeviceRemoved(const char *where) {
+	if (!m_deviceResources) {
+		return false;
+	}
+	auto *device = m_deviceResources->GetD3DDevice();
+	if (!device) {
+		return false;
+	}
+
+	HRESULT reason = device->GetDeviceRemovedReason();
+	if (SUCCEEDED(reason)) {
+		return false;
+	}
+
+	if (!m_deviceRemovedHandled.exchange(true)) {
+		Utils::Logf("D3D device removed (detected in %s), reason 0x%08X. Ending stream.\n",
+		            where, static_cast<unsigned int>(reason));
+		// Takes the same path as the user pressing Disconnect: the render loop exits,
+		// stops the connection and returns to the app list.
+		MoonlightClient::SetConnectionTerminated();
 	}
 	return true;
 }

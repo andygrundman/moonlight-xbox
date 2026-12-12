@@ -300,8 +300,11 @@ bool Pacer::renderModeImmediate(std::shared_ptr<VideoRenderer> &sceneRenderer) {
 
 	auto *data = reinterpret_cast<MLFrameData *>(m_CurrentFrame->opaque_ref->data);
 	if (data->decodeFenceValue) {
-		// H264/HEVC: Check GPU fence to make sure the frame has finished decoding
-		FFMpegDecoder::instance().WaitForDecodeFenceValue(data->decodeFenceValue);
+		// H264/HEVC: Check GPU fence to make sure the frame has finished decoding.
+		// If it didn't finish in time (or the device was lost), don't sample a half-decoded surface.
+		if (!FFMpegDecoder::instance().WaitForDecodeFenceValue(data->decodeFenceValue)) {
+			return false;
+		}
 	}
 
 	int64_t beforeRenderQpc = QpcNow();
@@ -364,8 +367,11 @@ bool Pacer::renderModeDisplayLocked(std::shared_ptr<VideoRenderer> &sceneRendere
 
 	auto *data = reinterpret_cast<MLFrameData *>(m_CurrentFrame->opaque_ref->data);
 	if (data->decodeFenceValue) {
-		// H264/HEVC: Check GPU fence to make sure the frame has finished decoding
-		FFMpegDecoder::instance().WaitForDecodeFenceValue(data->decodeFenceValue);
+		// H264/HEVC: Check GPU fence to make sure the frame has finished decoding.
+		// If it didn't finish in time (or the device was lost), don't sample a half-decoded surface.
+		if (!FFMpegDecoder::instance().WaitForDecodeFenceValue(data->decodeFenceValue)) {
+			return false;
+		}
 	}
 
 	int64_t beforeRenderQpc = QpcNow();

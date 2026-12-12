@@ -564,12 +564,8 @@ void DX::DeviceResources::Present()
 	// must recreate all device resources.
 	if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 	{
-#ifdef _DEBUG
-		char buff[64] = {};
-		sprintf_s(buff, "Device Lost on Present: Reason code 0x%08X\n",
+		Utils::Logf("Device Lost on Present: Reason code 0x%08X\n",
 			static_cast<unsigned int>((hr == DXGI_ERROR_DEVICE_REMOVED) ? m_d3dDevice->GetDeviceRemovedReason() : hr));
-		OutputDebugStringA(buff);
-#endif
 		HandleDeviceLost();
 	}
 	else if (hr == DXGI_ERROR_INVALID_CALL) {

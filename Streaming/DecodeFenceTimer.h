@@ -15,6 +15,12 @@ namespace moonlight_xbox_dx {
 		bool exact;         // false if the fence had already passed when the waiter got to it
 	};
 
+	enum class FenceWaitResult {
+		Completed,     // the frame finished decoding
+		TimedOut,      // the GPU didn't finish in time (or the wait couldn't be set up)
+		DeviceRemoved, // the D3D device was lost; the frame will never complete
+	};
+
 	// Asynchronous decode-completion timing for the shared D3D11 immediate context.
 	// To obtain more accurate decode GPU timing, a lightweight thread blocks on each value
 	// in order and records when it completed. Results can be collected later from any thread with Poll().
@@ -34,8 +40,8 @@ namespace moonlight_xbox_dx {
 		// Returns the fence value which is used to gate rendering.
 		UINT64 Signal(int64_t decodeStartQpc);
 
-		// Render thread only, ensure value frame has been decoded
-		bool WaitForDecodeFenceValue(UINT64 value);
+		// Render thread only, ensure value frame has been decoded. Waits at most timeoutMs.
+		FenceWaitResult WaitForDecodeFenceValue(UINT64 value, DWORD timeoutMs);
 
 		// Any thread. Returns finished timings, oldest first.
 		bool Poll(DecodeFenceTiming *out);

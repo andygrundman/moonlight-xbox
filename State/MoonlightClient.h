@@ -21,8 +21,8 @@ class MoonlightClient {
 	bool SetDisplayHDR(bool enabled, const SS_HDR_METADATA &sunshineHdrMetadata);
 	int StartStreaming(std::shared_ptr<DX::DeviceResources> res, StreamConfiguration ^ config);
 	int Connect(const char *hostname);
-	bool IsConnectionTerminated();
-	void SetConnectionTerminated();
+	static bool IsConnectionTerminated();
+	static void SetConnectionTerminated();
 	bool IsHDR();
 	bool IsPaired();
 	bool IsRGBFull();

@@ -59,7 +59,13 @@ class FFMpegDecoder {
 	// directly. Returns false on failure, which aborts decoding.
 	bool setupDirectSampleFramesContext(AVCodecContext *avctx);
 
+	// Render thread: wait (bounded) for the frame's decode to finish on the GPU. Returns false
+	// if the frame isn't safe to render, either because the wait timed out or the device was lost.
 	bool WaitForDecodeFenceValue(UINT64 value);
+
+	// Returns true if the D3D device has been removed. The first time this is seen in a stream,
+	// logs the removal reason and ends the stream, since nothing can recover the decoder.
+	bool CheckDeviceRemoved(const char *where);
 
 	int videoFormat, width, height, fps;
 	std::recursive_mutex m_mutex;
@@ -113,6 +119,7 @@ class FFMpegDecoder {
 	int64_t m_StreamEpochQpc;
 
 	DecodeFenceTimer m_decodeTimer;
+	std::atomic<bool> m_deviceRemovedHandled{false};
 
 	// m_CaptureState is atomic so the decode thread can skip the capture path with
 	// a single relaxed load, but every *change* to it happens under

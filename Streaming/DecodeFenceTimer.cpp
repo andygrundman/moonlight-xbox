@@ -93,19 +93,45 @@ namespace moonlight_xbox_dx {
 		return value;
 	}
 
-	// Called by render thread to wait for GPU to finish decoding the frame
-	bool DecodeFenceTimer::WaitForDecodeFenceValue(UINT64 value) {
+	// Called by render thread to wait for GPU to finish decoding the frame.
+	// The caller holds the decoder lock, so this must never block indefinitely: a GPU hang
+	// would otherwise also stall the decoder thread until the device is removed.
+	FenceWaitResult DecodeFenceTimer::WaitForDecodeFenceValue(UINT64 value, DWORD timeoutMs) {
+		// GetCompletedValue() returns UINT64_MAX once the device has been removed
 		UINT64 completedValue = m_fence->GetCompletedValue();
+		if (completedValue == UINT64_MAX) {
+			return FenceWaitResult::DeviceRemoved;
+		}
 		if (completedValue >= value) {
-			return true;
+			return FenceWaitResult::Completed;
 		}
 
 		if (FAILED(m_fence->SetEventOnCompletion(value, m_renderEvent))) {
 			Utils::Logf("WaitForDecodeFenceValue: SetEventOnCompletion(%llu) failed\n", value);
-			return false;
+			return FenceWaitResult::TimedOut;
 		}
-		WaitForSingleObject(m_renderEvent, INFINITE);
-		return true;
+
+		const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+		for (;;) {
+			const ULONGLONG now = GetTickCount64();
+			const DWORD remaining = now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
+			WaitForSingleObject(m_renderEvent, remaining);
+
+			// Always re-check the fence: the auto-reset event may still be signaled from an
+			// earlier wait that timed out, so a wakeup alone doesn't mean this value completed.
+			completedValue = m_fence->GetCompletedValue();
+			if (completedValue == UINT64_MAX) {
+				return FenceWaitResult::DeviceRemoved;
+			}
+			if (completedValue >= value) {
+				return FenceWaitResult::Completed;
+			}
+			if (GetTickCount64() >= deadline) {
+				Utils::Logf("WaitForDecodeFenceValue: timed out after %lu ms waiting for %llu (completed %llu)\n",
+				            timeoutMs, value, completedValue);
+				return FenceWaitResult::TimedOut;
+			}
+		}
 	}
 
 	void DecodeFenceTimer::WorkerMain() {
